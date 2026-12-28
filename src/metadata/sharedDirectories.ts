@@ -58,9 +58,21 @@ export function directoryOccupancy(
   };
 }
 
+/**
+ * Root element names a type's files can carry. Usually the type name, with known exceptions: each
+ * Settings file's root is `<{Name}Settings>` (`BusinessHours.settings-meta.xml` -> `<BusinessHoursSettings>`),
+ * and InvocableActionExtension's is `<InvocableActionExt>`.
+ */
+const ROOT_NAME_ALIASES: Record<string, string[]> = { InvocableActionExtension: ['InvocableActionExt'] };
+
+function rootNamesFor(typeName: string, stem: string): string[] {
+  if (typeName === 'Settings') return [`${stem}Settings`];
+  return [typeName, ...(ROOT_NAME_ALIASES[typeName] ?? [])];
+}
+
 /** Matches the root element in any decomposed format: `<Name` (xml) or a `Name:` / `"Name":` key (yaml/json/json5). */
-function hasRootElement(content: string, typeName: string): boolean {
-  return new RegExp(`<${typeName}[\\s/>]|^\\s*["']?${typeName}["']?\\s*:`, 'm').test(content);
+function hasRootElement(content: string, rootNames: string[]): boolean {
+  return rootNames.some((name) => new RegExp(`<${name}[\\s/>]|^\\s*["']?${name}["']?\\s*:`, 'm').test(content));
 }
 
 async function firstFragmentFile(dir: string): Promise<string | undefined> {
@@ -75,18 +87,60 @@ async function firstFragmentFile(dir: string): Promise<string | undefined> {
   return undefined;
 }
 
+/** Files the disassembler writes beside every file it decomposes. */
+const DISASSEMBLER_SIDECARS = ['.key_order.json', '.element_order.json', '.trailing_newline.json'];
+
 /**
- * Whether the decomposed directory `dir` was produced from a `metaSuffix` file of type `typeName`.
- * The leaf file (`<dir>.<suffix>-meta.<ext>`) names the suffix directly; when the root had no
- * leaf elements there is no leaf file, so fall back to the root element every fragment carries.
+ * Whether `dir`, at any depth, holds a real `<name>.<suffix>-meta.xml` file, meaning `dir` is a
+ * plain subfolder of metadata (e.g. `flexipages/record-pages/`), not a decomposed directory. Shards
+ * are named after their element tag and sit in a folder of that name (`<tag>/<id>.<tag>-meta.<ext>`),
+ * so a file with the type's suffix only counts when its folder isn't named after the suffix: a
+ * KeywordList's `<keywords>` tag matches its `keywords` suffix (`keywords/a.keywords-meta.xml`).
  */
-export async function isDecomposedDirOfType(dir: string, metaSuffix: string, typeName: string): Promise<boolean> {
+async function holdsOwnSuffixFiles(dir: string, metaSuffix: string): Promise<boolean> {
+  const metaEnding = `.${metaSuffix}-meta.xml`;
+  const entries = await readdir(dir, { withFileTypes: true });
+  if (basename(dir) !== metaSuffix && entries.some((e) => e.isFile() && e.name.endsWith(metaEnding))) return true;
+  for (const sub of entries.filter((e) => e.isDirectory())) {
+    // eslint-disable-next-line no-await-in-loop
+    if (await holdsOwnSuffixFiles(join(dir, sub.name), metaSuffix)) return true;
+  }
+  return false;
+}
+
+/**
+ * Whether `dir` is a directory decomposed from a `metaSuffix` file of type `typeName`, rather than
+ * another type's decomposed directory, a plain subfolder of metadata files, or a folder that isn't
+ * metadata at all (e.g. UTAM page objects in `flexipages/__utam__/`).
+ *
+ * - The leaf file (`<dir>.<suffix>-meta.<ext>`) names the suffix directly.
+ * - A real `.<suffix>-meta.xml` file anywhere inside means a plain subfolder of metadata.
+ * - Otherwise (a root with no leaf elements has no leaf file): in a directory only this type uses
+ *   (`shared: false`), the disassembler's sidecars identify it. The root element every fragment
+ *   carries is checked where types must be told apart (`shared: true`), and as the fallback for
+ *   directories decomposed before the sidecars existed. It can't be required everywhere: a root
+ *   need not be named after its type (`BusinessHours.settings-meta.xml` has `<BusinessHoursSettings>`;
+ *   see `rootNamesFor` for the known exceptions).
+ * - `requireSidecar`: in a folder the type's files were found in by suffix (not named after the
+ *   type), only a directory the disassembler produced counts -- a real folder of metadata laid out
+ *   one component per folder (`MyFlow/MyFlow.flow-meta.xml`) looks like a leaf file otherwise.
+ */
+export async function isDecomposedDirOfType(
+  dir: string,
+  metaSuffix: string,
+  typeName: string,
+  { shared, requireSidecar = false }: { shared: boolean; requireSidecar?: boolean } = { shared: true },
+): Promise<boolean> {
   const stem = basename(dir);
   const files = (await readdir(dir, { withFileTypes: true })).filter((e) => e.isFile()).map((e) => e.name);
+  const hasSidecar = files.some((name) => DISASSEMBLER_SIDECARS.includes(name));
+  if (requireSidecar && !hasSidecar) return false;
   if (files.some((name) => name.startsWith(`${stem}.${metaSuffix}-meta.`))) return true;
   if (files.some((name) => name.startsWith(`${stem}.`) && name.includes('-meta.'))) return false;
+  if (await holdsOwnSuffixFiles(dir, metaSuffix)) return false;
 
+  if (!shared && hasSidecar) return true;
   const fragment = await firstFragmentFile(dir);
   if (!fragment) return false;
-  return hasRootElement(await readFile(fragment, 'utf-8'), typeName);
+  return hasRootElement(await readFile(fragment, 'utf-8'), rootNamesFor(typeName, stem));
 }

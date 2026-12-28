@@ -1,7 +1,7 @@
 'use strict';
 
 import { readdir, stat } from 'node:fs/promises';
-import { basename, dirname, join } from 'node:path';
+import { basename, dirname, join, resolve } from 'node:path';
 import { ReassembleXMLFileHandler } from 'config-disassembler';
 
 import { CONCURRENCY_LIMITS } from '../../helpers/constants.js';
@@ -16,11 +16,14 @@ export async function recomposeFileHandler(
     strictDirectoryName: boolean;
     folderType: string;
     metadataPaths: string[];
+    typeName?: string;
+    extraPaths?: string[];
   },
   postpurge: boolean,
   manifestXmlPaths?: Set<string>,
 ): Promise<void> {
-  const { metaSuffix, strictDirectoryName, folderType, metadataPaths } = metaAttributes;
+  const { metaSuffix, strictDirectoryName, folderType, metadataPaths, typeName, extraPaths } = metaAttributes;
+  const extra = new Set(extraPaths ?? []);
 
   if (manifestXmlPaths && manifestXmlPaths.size > 0) {
     await recomposeFromManifest(manifestXmlPaths, metaSuffix, strictDirectoryName, folderType, postpurge);
@@ -29,6 +32,11 @@ export async function recomposeFileHandler(
 
   // Limit concurrent package directory processing
   const limit = pLimit(CONCURRENCY_LIMITS.PACKAGE_DIRS);
+  // A metadata path can sit inside another (`flexipages/record-pages/`, found by suffix, inside
+  // `flexipages/`). Each is walked on its own, concurrently, so the outer walk must leave the inner
+  // one alone: checking it while the inner walk rebuilds and purges its decomposed directories could
+  // mistake it for a decomposed directory and rebuild it as `record-pages.flexipage-meta.xml`.
+  const walkedPaths = new Set(metadataPaths.map((path) => resolve(path)));
 
   const tasks = metadataPaths.map((metadataPath) =>
     limit(async () => {
@@ -37,13 +45,13 @@ export async function recomposeFileHandler(
       } else {
         let recurse: boolean = false;
         if (strictDirectoryName || folderType) recurse = true;
-        await reassembleDirectories(
-          metadataPath,
-          metaSuffix,
-          recurse,
-          postpurge,
-          sharedDirectoryOwner(basename(metadataPath), metaSuffix),
-        );
+        // A folder the type's files were found in by suffix isn't named after the type and can hold
+        // other types' decomposed directories: identify this type's strictly.
+        const owner: DirectoryOwner | undefined =
+          extra.has(metadataPath) && typeName
+            ? { typeName, shared: true, requireSidecar: true }
+            : directoryOwner(basename(metadataPath), metaSuffix);
+        await reassembleDirectories(metadataPath, metaSuffix, recurse, postpurge, owner, walkedPaths);
       }
 
       if (metaSuffix === 'bot') await renameBotVersionFile(metadataPath);
@@ -83,7 +91,7 @@ async function recomposeFromManifest(
           metaSuffix,
           false,
           postpurge,
-          sharedDirectoryOwner(basename(dirname(parentDir)), metaSuffix),
+          directoryOwner(basename(dirname(parentDir)), metaSuffix),
         ),
       ),
     );
@@ -140,13 +148,33 @@ export async function reassembleHandler(filePath: string, fileExtension: string,
 }
 
 /**
- * When `directoryName` can also hold other metadata types' files, returns this type's name so
- * `reassembleDirectories` only rebuilds the decomposed directories that belong to it. Returns
- * `undefined` for unshared directories, which keeps their path free of extra file reads.
+ * The registry type that owns `metaSuffix` in `directoryName`, so `reassembleDirectories` only
+ * rebuilds the decomposed directories that belong to it. Every directory needs the check, not just
+ * ones shared with another type: a metadata directory can also hold folders that aren't metadata at
+ * all (e.g. UTAM page objects in `flexipages/__utam__/`), which used to be rebuilt as
+ * `__utam__.flexipage-meta.xml` and then deleted by --postpurge.
  */
-function sharedDirectoryOwner(directoryName: string, metaSuffix: string): string | undefined {
+type DirectoryOwner = { typeName: string; shared: boolean; requireSidecar?: boolean };
+
+function directoryOwner(directoryName: string, metaSuffix: string): DirectoryOwner | undefined {
   const { typeName, others } = directoryOccupancy(directoryName, metaSuffix);
-  return others.length > 0 ? typeName : undefined;
+  return typeName ? { typeName, shared: others.length > 0 } : undefined;
+}
+
+/**
+ * Whether `dir` is a decomposed `metaSuffix` directory of the owning type. A bot's folder also holds
+ * its versions' decomposed directories, which recompose rebuilds with the bot suffix and
+ * `renameBotVersionFile` then renames.
+ */
+async function isOwnDecomposedDir(dir: string, metaSuffix: string, owner: DirectoryOwner): Promise<boolean> {
+  const options = { shared: owner.shared, requireSidecar: owner.requireSidecar };
+  try {
+    if (await isDecomposedDirOfType(dir, metaSuffix, owner.typeName, options)) return true;
+    return metaSuffix === 'bot' && (await isDecomposedDirOfType(dir, 'botVersion', 'BotVersion', options));
+  } catch {
+    // The directory was rebuilt and removed by another type's recompose while being checked.
+    return false;
+  }
 }
 
 async function reassembleDirectories(
@@ -154,9 +182,12 @@ async function reassembleDirectories(
   metaSuffix: string,
   recurse: boolean,
   postpurge: boolean,
-  ownerTypeName?: string,
+  owner?: DirectoryOwner,
+  walkedPaths?: ReadonlySet<string>,
 ): Promise<void> {
-  const subdirectories = (await readdir(metadataPath)).map((file) => join(metadataPath, file));
+  const subdirectories = (await readdir(metadataPath))
+    .map((file) => join(metadataPath, file))
+    .filter((subdirectory) => !walkedPaths?.has(resolve(subdirectory)));
 
   // Limit concurrent stat operations
   const statLimit = pLimit(CONCURRENCY_LIMITS.FILE_OPERATIONS);
@@ -164,7 +195,9 @@ async function reassembleDirectories(
     subdirectories.map((subdirectory) =>
       statLimit(async () => ({
         subdirectory,
-        isDirectory: (await stat(subdirectory)).isDirectory(),
+        // Another type's recompose may rebuild and remove a directory in a shared or custom-named
+        // folder while this one walks it: a vanished entry simply isn't ours.
+        isDirectory: (await stat(subdirectory).catch(() => undefined))?.isDirectory() ?? false,
       })),
     ),
   );
@@ -177,11 +210,11 @@ async function reassembleDirectories(
       processLimit(async () => {
         if (recurse) {
           // recursively call this function and set recurse to false
-          await reassembleDirectories(subdirectory, metaSuffix, false, postpurge, ownerTypeName);
+          await reassembleDirectories(subdirectory, metaSuffix, false, postpurge, owner, walkedPaths);
         } else {
-          // In a shared directory, skip other types' decomposed directories rather than rebuilding
-          // them as `<dir>.<this suffix>-meta.xml`.
-          if (ownerTypeName && !(await isDecomposedDirOfType(subdirectory, metaSuffix, ownerTypeName))) return;
+          // Skip other types' decomposed directories, plain subfolders of metadata files and folders
+          // that aren't metadata, rather than rebuilding them as `<dir>.<this suffix>-meta.xml`.
+          if (owner && !(await isOwnDecomposedDir(subdirectory, metaSuffix, owner))) return;
           await reassembleHandler(subdirectory, `${metaSuffix}-meta.xml`, postpurge);
         }
       }),

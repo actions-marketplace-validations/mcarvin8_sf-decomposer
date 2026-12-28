@@ -43,7 +43,7 @@ jobs:
       matrix:
         os: [ubuntu-latest, windows-latest, macos-latest]
         # Lowest supported (package.json engines) and current LTS
-        node-version: ['22.19.0', 'lts/*']
+        node-version: ['22.22.0', 'lts/*']
     defaults:
       run:
         shell: bash
@@ -51,17 +51,23 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v7
 
+      - name: Setup pnpm
+        uses: pnpm/action-setup@v6
+
       - name: Setup Node
         uses: actions/setup-node@v7
         with:
           node-version: ${{ matrix.node-version }}
-          cache: npm
+          # Only pull request runs install with pnpm; other runs install the published package
+          # with npm, so the pnpm store is never created and saving the cache fails the job.
+          cache: ${{ github.event_name == 'pull_request' && 'pnpm' || '' }}
+          package-manager-cache: ${{ github.event_name == 'pull_request' }}
 
       - name: Pack this checkout
         if: github.event_name == 'pull_request'
         run: |
-          npm ci
-          npm run build:core
+          pnpm install --frozen-lockfile
+          pnpm run build:core
           # --ignore-scripts skips core's prepack, which would rebuild what build:core just built.
           PACK_DIR="$RUNNER_TEMP/pack"
           mkdir -p "$PACK_DIR"

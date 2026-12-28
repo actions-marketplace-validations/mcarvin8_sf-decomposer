@@ -5,6 +5,109 @@
 
 All notable changes to this project will be documented in this file. See [standard-version](https://github.com/conventional-changelog/standard-version) for commit guidelines.
 
+## [8.4.0](https://github.com/mcarvin8/sf-decomposer/compare/v8.3.0...v8.4.0) (2026-12-20)
+
+
+### Features
+
+* **metadata:** support 3 new metadata types ([#746](https://github.com/mcarvin8/sf-decomposer/issues/746)) ([f93cc7e](https://github.com/mcarvin8/sf-decomposer/commit/f93cc7ed3548df3fae152e1bcbfa6d7ee6fab59c))
+
+## [8.3.0](https://github.com/mcarvin8/sf-decomposer/compare/v8.2.0...v8.3.0) (2026-12-15)
+
+
+### Features
+
+* **metadata:** support 17 new metadata types ([#742](https://github.com/mcarvin8/sf-decomposer/issues/742)) ([fbe24b5](https://github.com/mcarvin8/sf-decomposer/commit/fbe24b510f570a7962c858fdfbc08647cb8494cd))
+
+## [8.2.0](https://github.com/mcarvin8/sf-decomposer/compare/v8.1.0...v8.2.0) (2026-12-09)
+
+
+### Features
+
+* **hooks:** decompose only the components a retrieve wrote ([#738](https://github.com/mcarvin8/sf-decomposer/issues/738)) ([8f37814](https://github.com/mcarvin8/sf-decomposer/commit/8f37814c8f517cfc2db86a2c6d2216fac01641ab))
+* **hooks:** scope the prerun recompose to the deploy command's manifest ([#737](https://github.com/mcarvin8/sf-decomposer/issues/737)) ([1463975](https://github.com/mcarvin8/sf-decomposer/commit/146397530d4de49938211a41c9de88a334d72898))
+
+## [8.1.0](https://github.com/mcarvin8/sf-decomposer/compare/v8.0.1...v8.1.0) (2026-12-07)
+
+
+### Features
+
+* **metadata:** add AppContainer, block enrichment types ([#735](https://github.com/mcarvin8/sf-decomposer/issues/735)) ([9be0e07](https://github.com/mcarvin8/sf-decomposer/commit/9be0e07fdf9a3ddbc04a2834da5ba1bf0d999434))
+
+## [8.0.1](https://github.com/mcarvin8/sf-decomposer/compare/v8.0.0...v8.0.1) (2026-12-05)
+
+
+### Bug Fixes
+
+* **action:** point GitHub Action at v8 ([#730](https://github.com/mcarvin8/sf-decomposer/issues/730)) ([587c896](https://github.com/mcarvin8/sf-decomposer/commit/587c896bde36347554a8fbace47a88c1c713c6a1))
+
+## [8.0.0](https://github.com/mcarvin8/sf-decomposer/compare/v7.19.0...v8.0.0) (2026-12-05)
+
+
+### ⚠ BREAKING CHANGES
+
+* **npm:** Raises node floor on all npm packages to 22.22
+
+### Bug Fixes
+
+* **npm:** bump the npm group across 1 directory with 10 updates ([#728](https://github.com/mcarvin8/sf-decomposer/issues/728)) ([7831da6](https://github.com/mcarvin8/sf-decomposer/commit/7831da6d345721d6ea6429fea37340c63076b55b))
+
+## [7.19.0](https://github.com/mcarvin8/sf-decomposer/compare/v7.18.0...v7.19.0) (2026-12-01)
+
+
+### Features
+
+* decompose after sfdx-hardis retrieve-done ([#724](https://github.com/mcarvin8/sf-decomposer/issues/724)) ([c311e00](https://github.com/mcarvin8/sf-decomposer/commit/c311e00798e72c23e1e5a93ea4372d6197251c97))
+* **metadata:** support ComputeApp ([#720](https://github.com/mcarvin8/sf-decomposer/issues/720)) ([61415ef](https://github.com/mcarvin8/sf-decomposer/commit/61415ef88fe04662da3b8e09c0404f07188b514d))
+* recompose only the deployed package.xml in sfdx-hardis deploy:smart ([#727](https://github.com/mcarvin8/sf-decomposer/issues/727)) ([6705ce8](https://github.com/mcarvin8/sf-decomposer/commit/6705ce823bf39a2d8779e504793d09612e9e8b14))
+* scope the post-retrieve decompose to the retrieve command's manifest ([#723](https://github.com/mcarvin8/sf-decomposer/issues/723)) ([18b806d](https://github.com/mcarvin8/sf-decomposer/commit/18b806d53d0bd5db69cd66c7b78d003b7b8fb1f0))
+
+
+### Bug Fixes
+
+* recompose decomposed-only components in manifest mode ([#726](https://github.com/mcarvin8/sf-decomposer/issues/726)) ([61d7476](https://github.com/mcarvin8/sf-decomposer/commit/61d74767c0d0eccaeb3d73b7a012441b1dacd56d))
+* send hook messages to stderr when a command prints JSON ([#722](https://github.com/mcarvin8/sf-decomposer/issues/722)) ([e4b5521](https://github.com/mcarvin8/sf-decomposer/commit/e4b55211b3a464284afe7e87cecd346fd8254db8))
+
+## [7.18.0](https://github.com/mcarvin8/sf-decomposer/compare/v7.17.0...v7.18.0) (2026-11-26)
+
+
+### Features
+
+* recompose on sfdx-hardis validation and deployment start events ([#717](https://github.com/mcarvin8/sf-decomposer/issues/717)) ([885860c](https://github.com/mcarvin8/sf-decomposer/commit/885860c208ca837ffa9671bbc59a886682b1e414))
+
+## [7.17.0](https://github.com/mcarvin8/sf-decomposer/compare/v7.16.2...v7.17.0) (2026-11-18)
+
+
+### Features
+
+* find metadata files by suffix wherever they live ([#707](https://github.com/mcarvin8/sf-decomposer/issues/707)) ([d90a302](https://github.com/mcarvin8/sf-decomposer/commit/d90a302e0c8351d2493ba7db7ef4b68b37da9e13))
+* keep XML comments in place by bumping config-disassembler to 4.1.0 ([#708](https://github.com/mcarvin8/sf-decomposer/issues/708)) ([e45aaa5](https://github.com/mcarvin8/sf-decomposer/commit/e45aaa50d7a43c71cf1626d17fa8f1aa8eba15a6))
+* **metadata:** support DocProcDefinition ([#706](https://github.com/mcarvin8/sf-decomposer/issues/706)) ([22dc668](https://github.com/mcarvin8/sf-decomposer/commit/22dc668ee20e2f5b980e00a3f080312403e05be3))
+
+
+### Bug Fixes
+
+* decompose only the type's own files in a mixed directory ([#700](https://github.com/mcarvin8/sf-decomposer/issues/700)) ([981f5f2](https://github.com/mcarvin8/sf-decomposer/commit/981f5f2757340ed332898a97dccbbe5ef8b94d59))
+* don't rebuild a nested metadata folder as a component on recompose ([#713](https://github.com/mcarvin8/sf-decomposer/issues/713)) ([ae60bb0](https://github.com/mcarvin8/sf-decomposer/commit/ae60bb0057672f372c4bfc8d1be87dc5057bb9e3))
+* keep External Service schemas byte-for-byte by bumping config-disassembler to 5.0.2 ([#714](https://github.com/mcarvin8/sf-decomposer/issues/714)) ([7aaa561](https://github.com/mcarvin8/sf-decomposer/commit/7aaa5618089b9fa59b48272d7e694ae01069fc61))
+* keep permission order with -p by bumping config-disassembler to 5.0.1 ([#711](https://github.com/mcarvin8/sf-decomposer/issues/711)) ([df38a71](https://github.com/mcarvin8/sf-decomposer/commit/df38a716d8142d46db9b74f8bce9c3a1df8d2975))
+* recompose only directories decompose produced ([#703](https://github.com/mcarvin8/sf-decomposer/issues/703)) ([fcafa89](https://github.com/mcarvin8/sf-decomposer/commit/fcafa8964ff2f353917a21981e867f77c8bfbe9b))
+* resolve package directories written with backslashes on any OS ([#710](https://github.com/mcarvin8/sf-decomposer/issues/710)) ([f6d55ec](https://github.com/mcarvin8/sf-decomposer/commit/f6d55ec18503494b585322666e1c738a150181b4))
+
+## [7.16.2](https://github.com/mcarvin8/sf-decomposer/compare/v7.16.1...v7.16.2) (2026-11-17)
+
+
+### Bug Fixes
+
+* bump config-disassembler to 4.0.2 ([#692](https://github.com/mcarvin8/sf-decomposer/issues/692)) ([f70db64](https://github.com/mcarvin8/sf-decomposer/commit/f70db640213a3c0440e76b2a6f6fb5d406cafa32))
+* bump config-disassembler to 4.0.3 ([#695](https://github.com/mcarvin8/sf-decomposer/issues/695)) ([c4f0960](https://github.com/mcarvin8/sf-decomposer/commit/c4f096058e543107d0ad1cff13ca5a4dab140fa7))
+* keep custom label order through decompose and recompose ([#691](https://github.com/mcarvin8/sf-decomposer/issues/691)) ([5968923](https://github.com/mcarvin8/sf-decomposer/commit/59689232e08568535192861ab9d894aecef27fdf))
+* keep decomposing labels when a labels file is skipped ([#696](https://github.com/mcarvin8/sf-decomposer/issues/696)) ([52796ef](https://github.com/mcarvin8/sf-decomposer/commit/52796ef0885bb577509730077ad2c524657c9e40))
+* leave fieldTranslation files alone when decomposing objectTranslation ([#690](https://github.com/mcarvin8/sf-decomposer/issues/690)) ([a89affc](https://github.com/mcarvin8/sf-decomposer/commit/a89affc91b93dd22df9003794b8d389bf74d0899))
+* reject folder types to stop recompose from purging folder contents ([#688](https://github.com/mcarvin8/sf-decomposer/issues/688)) ([0ec67ad](https://github.com/mcarvin8/sf-decomposer/commit/0ec67ad5442582bdff4bf5ba27f0b7e5569baa8b))
+* skip folders that are not decomposed metadata on recompose ([#693](https://github.com/mcarvin8/sf-decomposer/issues/693)) ([f3d9bda](https://github.com/mcarvin8/sf-decomposer/commit/f3d9bda68b29732312f9977edcb971bdc2d5ab79))
+* support labels files under any name ([#694](https://github.com/mcarvin8/sf-decomposer/issues/694)) ([c2288f4](https://github.com/mcarvin8/sf-decomposer/commit/c2288f4607282eaa103550cbf06f2b8079319698))
+
 ## [7.16.1](https://github.com/mcarvin8/sf-decomposer/compare/v7.16.0...v7.16.1) (2026-11-13)
 
 

@@ -8,10 +8,12 @@ import {
   ResolvedDecomposeTypeOptions,
   resolveDecomposeOptionsForComponent,
 } from '../../helpers/configOverrides.js';
-import { CONCURRENCY_LIMITS, CUSTOM_LABELS_FILE } from '../../helpers/constants.js';
+import { CONCURRENCY_LIMITS } from '../../helpers/constants.js';
 import { pLimit } from '../../helpers/pLimit.js';
 import { DecomposerOverride } from '../../helpers/types.js';
+import { listComponentDirFiles } from '../../metadata/listParentXmlFiles.js';
 import { directoryOccupancy } from '../../metadata/sharedDirectories.js';
+import { findLabelsFile } from '../core/labelsFile.js';
 import { moveAndRenameLabels, prePurgeLabels } from './customLabels.js';
 import { renameWorkflows } from './renameWorkflows.js';
 import { resolveEffectiveDisassembleOptions } from './resolveEffectiveDisassembleOptions.js';
@@ -69,26 +71,16 @@ export async function decomposeFileHandler(
           repoRoot,
         );
       } else if (metaSuffix === 'labels') {
-        // Labels live in a single shared file; component-scope overrides are not applicable.
-        // Skip the prePurge flag in the disassembler for labels due to file moving.
-        if (typeResolved.prepurge) await prePurgeLabels(metadataPath);
-        const absoluteLabelFilePath = resolve(metadataPath, CUSTOM_LABELS_FILE);
-
-        await disassembleHandler(
-          absoluteLabelFilePath,
-          uniqueIdElements,
-          { ...typeResolved, prepurge: false },
-          ignorePath,
-          metaSuffix,
-          repoRoot,
-        );
-        await moveAndRenameLabels(metadataPath);
+        await decomposeLabelsDir(metadataPath, uniqueIdElements, typeResolved, ignorePath, metaSuffix, repoRoot);
       } else if (
         hasComponentOverridesForType(overrideKey, overrides) ||
         // The directory can also hold other types' files (e.g. `moderation` holds KeywordList and
         // ModerationRule): handing the disassembler the whole directory would decompose those too,
         // so disassemble only this type's `.<suffix>-meta.xml` files.
-        directoryOccupancy(basename(metadataPath), metaSuffix).others.length > 0
+        directoryOccupancy(basename(metadataPath), metaSuffix).others.length > 0 ||
+        // Any directory can, too: a type is resolved by its suffix, not its folder, so projects
+        // place files where they like (NebulaLogger keeps flows in a `customMetadata` folder).
+        (await holdsOtherSuffixFiles(metadataPath, metaSuffix))
       ) {
         await perFileHandler(
           metadataPath,
@@ -128,22 +120,13 @@ async function decomposeFromManifest(
   const xmlPaths = Array.from(manifestXmlPaths);
 
   if (metaSuffix === 'labels') {
-    // Labels have a single source file per labels directory; dedupe by containing dir.
-    const labelDirs = new Set(xmlPaths.map((xml) => dirname(xml)));
-    const tasks = Array.from(labelDirs).map((labelDir) =>
-      limit(async () => {
-        if (typeResolved.prepurge) await prePurgeLabels(labelDir);
-        const absoluteLabelFilePath = resolve(labelDir, CUSTOM_LABELS_FILE);
-        await disassembleHandler(
-          absoluteLabelFilePath,
-          uniqueIdElements,
-          { ...typeResolved, prepurge: false },
-          ignorePath,
-          metaSuffix,
-          repoRoot,
-        );
-        await moveAndRenameLabels(labelDir);
-      }),
+    // Labels have a single source file per labels directory; dedupe by containing dir, keeping the
+    // file's own name (it need not be CustomLabels.labels-meta.xml).
+    const labelFiles = new Map(xmlPaths.map((xml) => [dirname(xml), basename(xml)]));
+    const tasks = Array.from(labelFiles).map(([labelDir, labelsFileName]) =>
+      limit(() =>
+        decomposeLabelsDir(labelDir, uniqueIdElements, typeResolved, ignorePath, metaSuffix, repoRoot, labelsFileName),
+      ),
     );
     await Promise.all(tasks);
     return;
@@ -159,7 +142,7 @@ async function decomposeFromManifest(
       limit(() => {
         const fullName = basename(parentDir);
         const resolved = resolveDecomposeOptionsForComponent(overrideKey, fullName, typeResolved, overrides);
-        return disassembleHandler(parentDir, uniqueIdElements, resolved, ignorePath, metaSuffix, repoRoot);
+        return disassembleComponentDir(parentDir, uniqueIdElements, resolved, ignorePath, metaSuffix, repoRoot);
       }),
     );
     await Promise.all(tasks);
@@ -182,6 +165,36 @@ async function decomposeFromManifest(
       await renameWorkflows(workflowDir);
     }
   }
+}
+
+/**
+ * Decompose the labels file in `labelDir`, whatever its name (the registry ignores a CustomLabels
+ * file's parsed fullName), into flat `.label-meta.<ext>` files. Labels live in a single shared file,
+ * so component-scope overrides don't apply. The disassembler's prePurge is skipped because of the
+ * file moving; `prePurgeLabels` does it instead.
+ */
+async function decomposeLabelsDir(
+  labelDir: string,
+  uniqueIdElements: string,
+  typeResolved: ResolvedDecomposeTypeOptions,
+  ignorePath: string,
+  metaSuffix: string,
+  repoRoot?: string,
+  knownLabelsFileName?: string,
+): Promise<void> {
+  // A manifest already names the file; otherwise find it (any `<name>.labels-meta.xml`).
+  const labelsFileName = knownLabelsFileName ?? (await findLabelsFile(labelDir));
+  if (!labelsFileName) return;
+  if (typeResolved.prepurge) await prePurgeLabels(labelDir);
+  await disassembleHandler(
+    resolve(labelDir, labelsFileName),
+    uniqueIdElements,
+    { ...typeResolved, prepurge: false },
+    ignorePath,
+    metaSuffix,
+    repoRoot,
+  );
+  await moveAndRenameLabels(labelDir, labelsFileName);
 }
 
 async function disassembleHandler(
@@ -247,11 +260,45 @@ async function subDirectoryHandler(
       processLimit(() => {
         const fullName = basename(subFilePath);
         const resolved = resolveDecomposeOptionsForComponent(overrideKey, fullName, typeResolved, overrides);
-        return disassembleHandler(subFilePath, uniqueIdElements, resolved, ignorePath, metaSuffix, repoRoot);
+        return disassembleComponentDir(subFilePath, uniqueIdElements, resolved, ignorePath, metaSuffix, repoRoot);
       }),
     );
 
   await Promise.all(processTasks);
+}
+
+/**
+ * Disassemble one component folder (`bots/MyBot/`, `objectTranslations/Account-de/`). Handing the
+ * disassembler the whole folder decomposes every XML file in it, but some folders also hold a child
+ * type's own files -- CustomObjectTranslation keeps `<Field>.fieldTranslation-meta.xml` beside
+ * `<Object>-<lang>.objectTranslation-meta.xml` -- which recompose would then rebuild as this type
+ * (`<Field>.objectTranslation-meta.xml`). When the folder holds such files, disassemble only this
+ * type's own files (bot version files included, see `listComponentDirFiles`).
+ */
+async function disassembleComponentDir(
+  componentDir: string,
+  uniqueIdElements: string,
+  resolved: ResolvedDecomposeTypeOptions,
+  ignorePath: string,
+  metaSuffix: string,
+  repoRoot?: string,
+): Promise<void> {
+  const ownFiles = await listComponentDirFiles(componentDir, metaSuffix);
+  const ownNames = new Set(ownFiles.map((file) => basename(file.filePath)));
+  // An unreadable folder keeps the whole-folder path (the disassembler reports it), matching
+  // `listComponentDirFiles`, which treats it as empty.
+  const entries = await readdir(componentDir, { withFileTypes: true }).catch(() => []);
+  const holdsOtherTypes = entries.some(
+    (entry) => entry.isFile() && entry.name.endsWith('-meta.xml') && !ownNames.has(entry.name),
+  );
+  if (!holdsOtherTypes) {
+    await disassembleHandler(componentDir, uniqueIdElements, resolved, ignorePath, metaSuffix, repoRoot);
+    return;
+  }
+  for (const file of ownFiles) {
+    // eslint-disable-next-line no-await-in-loop
+    await disassembleHandler(file.filePath, uniqueIdElements, resolved, ignorePath, metaSuffix, repoRoot);
+  }
 }
 
 /**
@@ -261,6 +308,16 @@ async function subDirectoryHandler(
  * individually, so different components can use different strategies/formats and other types' files
  * are left alone.
  */
+/**
+ * Whether `dir` directly holds metadata files of another suffix. The disassembler's whole-directory
+ * mode (like `perFileHandler`) only reads the directory's own files, so one level is enough.
+ */
+async function holdsOtherSuffixFiles(dir: string, metaSuffix: string): Promise<boolean> {
+  const metaEnding = `.${metaSuffix}-meta.xml`;
+  const entries = await readdir(dir, { withFileTypes: true }).catch(() => []);
+  return entries.some((e) => e.isFile() && e.name.endsWith('-meta.xml') && !e.name.endsWith(metaEnding));
+}
+
 async function perFileHandler(
   metadataPath: string,
   uniqueIdElements: string,

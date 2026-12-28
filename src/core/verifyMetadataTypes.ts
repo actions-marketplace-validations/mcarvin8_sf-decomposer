@@ -11,9 +11,14 @@ import {
 } from '../helpers/configOverrides.js';
 import { CONCURRENCY_LIMITS, SFDX_PROJECT_FILE_NAME } from '../helpers/constants.js';
 import { pLimit } from '../helpers/pLimit.js';
-import { SfdxProject, VerifyDrift, VerifyOptions, VerifyResult } from '../helpers/types.js';
+import { toPortablePath } from '../helpers/projectPath.js';
+import { PathIndex, SfdxProject, VerifyDrift, VerifyOptions, VerifyResult } from '../helpers/types.js';
 import { buildPackageDirectoryIndex } from '../metadata/getPackageDirectories.js';
-import { getRegistryValuesBySuffix, resolveMetadataTypeEntry } from '../metadata/getRegistryValuesBySuffix.js';
+import {
+  findsFilesBySuffix,
+  getRegistryValuesBySuffix,
+  resolveMetadataTypeEntry,
+} from '../metadata/getRegistryValuesBySuffix.js';
 import { listParentXmlFilesForType } from '../metadata/listParentXmlFiles.js';
 import { resolveEffectiveMetadataTypes } from '../metadata/parseManifest.js';
 import { getRepoRoot } from '../service/core/getRepoRoot.js';
@@ -40,7 +45,7 @@ type TypeVerifyResult = {
  * semantically; otherwise each entry names the offending file (relative to its package directory)
  * and a short reason. `reordered` is informational: repeated siblings keep their order through the
  * round trip (config-disassembler's `.element_order.json`), so it only lists files whose order
- * can't be recorded, such as interleaved tags or grouped-by-tag `group` rules. It doesn't fail the
+ * can't be recorded, such as interleaved tags. It doesn't fail the
  * run, but order matters for some metadata (picklist values, layout sections, approval steps).
  */
 export async function verifyMetadataTypes(options: VerifyOptions): Promise<VerifyResult> {
@@ -63,7 +68,7 @@ export async function verifyMetadataTypes(options: VerifyOptions): Promise<Verif
   // Stryker disable next-line StringLiteral: JSON.parse(Buffer) defaults to UTF-8 decoding
   const sfdxProjectRaw = await readFile(join(repoRoot, SFDX_PROJECT_FILE_NAME), 'utf-8');
   const sfdxProject = JSON.parse(sfdxProjectRaw) as SfdxProject;
-  const packageDirs = sfdxProject.packageDirectories.map((p) => resolve(repoRoot, p.path));
+  const packageDirs = sfdxProject.packageDirectories.map((p) => resolve(repoRoot, toPortablePath(p.path)));
 
   const baseOptions: ResolvedDecomposeTypeOptions = {
     format,
@@ -79,19 +84,22 @@ export async function verifyMetadataTypes(options: VerifyOptions): Promise<Verif
   // one pass, instead of each type re-walking the whole package directory tree. Unsupported/
   // unknown suffixes are skipped here; the per-type getRegistryValuesBySuffix call below still
   // throws (and, in manifest mode, is caught/logged there) exactly as it does today.
-  let pathIndex: { index: Map<string, string[]>; ignorePath: string };
+  let pathIndex: PathIndex;
   if (manifestFilter) {
     pathIndex = manifestFilter.directoryIndex;
   } else {
     const directoryNames = new Set<string>();
+    const suffixes = new Set<string>();
     for (const metadataType of effectiveTypes) {
       try {
-        directoryNames.add(`${resolveMetadataTypeEntry(metadataType).directoryName}`);
+        const entry = resolveMetadataTypeEntry(metadataType);
+        directoryNames.add(`${entry.directoryName}`);
+        if (findsFilesBySuffix(entry)) suffixes.add(entry.suffix as string);
       } catch {
         /* istanbul ignore next -- @preserve: handled per-type by getRegistryValuesBySuffix below */
       }
     }
-    pathIndex = await buildPackageDirectoryIndex(directoryNames, ignoreDirs, undefined);
+    pathIndex = await buildPackageDirectoryIndex(directoryNames, ignoreDirs, undefined, suffixes);
   }
 
   const typeLimit = pLimit(CONCURRENCY_LIMITS.METADATA_TYPES);
@@ -188,7 +196,7 @@ export async function verifyMetadataTypes(options: VerifyOptions): Promise<Verif
 
   if (reordered.length > 0) {
     // Informational: content matches, only element order changed. Repeated siblings keep their
-    // order, so these are cases the round trip can't record (interleaved tags, `group` rules).
+    // order, so these are cases the round trip can't record (interleaved tags).
     log(`Note: ${reordered.length} file(s) round-tripped semantically but with sibling/attribute reordering:`);
     for (const path of reordered) {
       log(`  - ${path}`);

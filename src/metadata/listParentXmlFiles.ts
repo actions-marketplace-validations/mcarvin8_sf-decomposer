@@ -1,9 +1,9 @@
 'use strict';
 
-import { readdir, stat } from 'node:fs/promises';
+import { readdir } from 'node:fs/promises';
 import { basename, dirname, join } from 'node:path';
 
-import { CONCURRENCY_LIMITS, CUSTOM_LABELS_FILE } from '../helpers/constants.js';
+import { CONCURRENCY_LIMITS } from '../helpers/constants.js';
 import { pLimit } from '../helpers/pLimit.js';
 import { MetaAttributes } from '../helpers/types.js';
 
@@ -36,15 +36,6 @@ export async function listSuffixFiles(dir: string, metaSuffix: string): Promise<
     }));
 }
 
-async function pathExists(path: string): Promise<boolean> {
-  try {
-    await stat(path);
-    return true;
-  } catch {
-    return false;
-  }
-}
-
 /**
  * Every parent XML file inside a single `strictDirectoryName`/`folderType` component directory
  * (e.g. `bots/MyBot` or `reports/MyFolder`), with `fullName` set uniformly to the *directory's*
@@ -61,7 +52,7 @@ async function pathExists(path: string): Promise<boolean> {
  * the crate's directory-mode disassemble processes, so both must be discovered here too, or
  * bot version files are silently never verified at all.
  */
-async function listComponentDirFiles(componentDir: string, metaSuffix: string): Promise<ParentXmlFile[]> {
+export async function listComponentDirFiles(componentDir: string, metaSuffix: string): Promise<ParentXmlFile[]> {
   const files = await listSuffixFiles(componentDir, metaSuffix);
   const versionFiles = metaSuffix === 'bot' ? await listSuffixFiles(componentDir, 'botVersion') : [];
   const fullName = basename(componentDir);
@@ -110,10 +101,8 @@ export async function listParentXmlFilesForType(
   if (metaSuffix === 'labels') {
     const results = await Promise.all(
       metadataPaths.map((metadataPath) =>
-        dirLimit(async () => {
-          const filePath = join(metadataPath, CUSTOM_LABELS_FILE);
-          return (await pathExists(filePath)) ? [{ filePath, fullName: 'CustomLabels' }] : [];
-        }),
+        // Any `<name>.labels-meta.xml` is a CustomLabels file (the registry ignores its parsed fullName).
+        dirLimit(() => listSuffixFiles(metadataPath, metaSuffix)),
       ),
     );
     return results.flat();

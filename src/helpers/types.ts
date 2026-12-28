@@ -64,6 +64,8 @@ export type ConfigFile = {
   overrides?: DecomposerOverride[];
   skipPrerunHook?: boolean;
   skipPostRetrieveHook?: boolean;
+  /** Recompose on sfdx-hardis deployment events (deploy:smart: test-selection, scoped to its package.xml) and decompose on retrieve-done. */
+  sfdxHardis?: boolean;
 };
 
 export type SfdxProject = {
@@ -78,6 +80,30 @@ export type MetaAttributes = {
   folderType: string;
   metadataPaths: string[];
   uniqueIdElements: string;
+  /** The registry type's name and directory name. */
+  typeName?: string;
+  directoryName?: string;
+  /**
+   * Members of `metadataPaths` not named after the type's directory: folders where the type's files
+   * were found by suffix (custom names such as `1_settings`, other types' folders, nested
+   * subfolders). They can hold other types' files, so recompose identifies its directories strictly.
+   */
+  extraPaths?: string[];
+};
+
+/**
+ * One walk of the package directories: directories by name, and -- for the suffixes being looked
+ * for -- where those types' files and decomposed directories actually are, wherever they live.
+ */
+export type PathIndex = {
+  index: Map<string, string[]>;
+  ignorePath: string;
+  /** suffix -> directories directly holding `<name>.<suffix>-meta.xml` files. */
+  suffixDirs?: Map<string, string[]>;
+  /** suffix -> directories holding a decomposed directory whose leaf names the suffix. */
+  decomposedParents?: Map<string, string[]>;
+  /** Directories holding a decomposed directory with no leaf file (its type is checked later). */
+  sidecarParents?: string[];
 };
 
 export type DecomposeOptions = {
@@ -131,7 +157,7 @@ export type VerifyResult = {
   /**
    * Files where the only delta was element ordering — content is semantically identical but not
    * byte-identical. Repeated siblings keep their order, so this only covers order the round trip
-   * can't record (interleaved tags, grouped-by-tag `group` rules). Does not fail `verify`, but
+   * can't record (interleaved tags). Does not fail `verify`, but
    * review these: order matters for some metadata.
    */
   reordered: string[];

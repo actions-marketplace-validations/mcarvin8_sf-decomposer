@@ -8,10 +8,12 @@
 [![Mutation testing badge](https://img.shields.io/endpoint?style=flat&url=https%3A%2F%2Fbadge-api.stryker-mutator.io%2Fgithub.com%2Fmcarvin8%2Fsf-decomposer%2Fmain)](https://dashboard.stryker-mutator.io/reports/github.com/mcarvin8/sf-decomposer/main)
 [![Performance](https://img.shields.io/badge/Performance-Dashboard-58a6ff)](https://mcarvin8.github.io/sf-decomposer/dev/bench/runtime/)
 
-**Decomposes** large Salesforce metadata XML files into smaller, version-control–friendly files (XML, JSON, YAML, JSON5), and **recomposes** them back into deployment-ready metadata — as a Salesforce CLI plugin, or as a GitHub Action that needs neither the CLI nor a plugin install.
+**Decomposes** large Salesforce metadata XML files into smaller, version-control–friendly files (XML, JSON, YAML, JSON5), and **recomposes** them back into deployment-ready metadata.
+
+**Website: <https://mcarvin8.github.io/sf-decomposer/>**: [choosing a strategy](https://mcarvin8.github.io/sf-decomposer/strategies/), [pipeline setups](https://mcarvin8.github.io/sf-decomposer/pipelines/) and [benchmarks](https://mcarvin8.github.io/sf-decomposer/benchmarks/).
 
 - Using the Salesforce CLI? Start at [Setup](#setup).
-- Running this in CI without the CLI? Skip straight to [GitHub Action](#github-action).
+- Running this in GitHub CI without the CLI? Skip straight to [GitHub Action](#github-action).
 - No Salesforce CLI at all? Use the [standalone command](#standalone-command-without-the-salesforce-cli) from `sf-decomposer-core`.
 - Using Claude Code, GitHub Copilot, or another AI coding agent? Install the [agent skills](#ai-coding-agent-skills).
 
@@ -37,6 +39,7 @@
   - [Ignore Files](#ignore-files)
   - [Using with sfdx-git-delta](#using-with-sfdx-git-delta)
   - [Troubleshooting](#troubleshooting)
+- [Tested Against Real Projects](#tested-against-real-projects)
 - [Built With](#built-with)
 - [Migrating from Native Decomposition](#migrating-from-native-decomposition)
 - [Contributing](#contributing)
@@ -54,7 +57,7 @@ Complete these steps once per project. After setup, see [Daily Workflow](#daily-
 ### 1. Requirements
 
 - [Salesforce CLI](https://developer.salesforce.com/tools/sfdxcli) (`sf`) installed
-- Node.js 22.19 or later
+- Node.js 22.22 or later
 - A Salesforce DX project with `sfdx-project.json` and package directories
 
 **Supported Platforms**
@@ -91,26 +94,29 @@ sf decomposer decompose -m "flow" -m "permissionset" --postpurge --update-forcei
 
 Hooks auto-decompose after `sf project retrieve start` and auto-recompose before `sf project deploy start` / `validate` — eliminating manual steps entirely.
 
+When the command runs with `--json` (or `SF_CONTENT_TYPE=JSON`), the hooks print their messages to stderr, so the JSON on stdout stays parseable for scripts and tools such as sfdx-hardis.
+
 Add `.sfdecomposer.config.json` to your project root. Copy and customize one of the sample configs:
 
 - [Basic sample](https://raw.githubusercontent.com/mcarvin8/sf-decomposer/main/examples/.sfdecomposer.config.json) — one format and strategy for all types
 - [Sample with overrides](https://raw.githubusercontent.com/mcarvin8/sf-decomposer/main/examples/.sfdecomposer.config.overrides.json) — vary format/strategy per metadata type or component
 
-| Option                       | Required    | Description                                                                                                                                                                                                                 |
-| ---------------------------- | ----------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `metadataSuffixes`           | Conditional | Comma-separated metadata suffixes to decompose/recompose. Required unless `manifest` is set; when both are set, run is scoped to the intersection.                                                                          |
-| `manifest`                   | Conditional | Path (relative to project root) to a `package.xml` manifest. When set, only listed components are decomposed/recomposed.                                                                                                    |
-| `ignorePackageDirectories`   | No          | Comma-separated package directories to skip.                                                                                                                                                                                |
-| `prePurge`                   | No          | Remove existing decomposed files before decomposing (default: false).                                                                                                                                                       |
-| `postPurge`                  | No          | After decompose: remove originals; after recompose: remove decomposed files (default: false).                                                                                                                               |
-| `decomposedFormat`           | No          | `xml`, `json`, `json5`, or `yaml` (default: xml).                                                                                                                                                                           |
-| `strategy`                   | No          | `unique-id` \| `grouped-by-tag` (default: unique-id).                                                                                                                                                                       |
-| `decomposeNestedPermissions` | No          | With `grouped-by-tag`, set `true` to further decompose permission set and muting permission set object/field permissions.                                                                                                   |
-| `updateForceignore`          | No          | Set `true` to automatically add decomposed file paths to `.forceignore` after each hook-triggered decomposition (default: false).                                                                                           |
-| `updateGitattributes`        | No          | Set `true` to automatically add root metadata file patterns to `.gitattributes` after each hook-triggered decomposition (default: false).                                                                                   |
-| `skipPrerunHook`             | No          | Set `true` to skip the automatic recompose that fires before `sf project deploy start/validate` (default: false). Useful when you recompose manually in a pre-commit hook and don't want a second recompose at deploy time. |
-| `skipPostRetrieveHook`       | No          | Set `true` to skip the automatic decompose that fires after `sf project retrieve start` (default: false).                                                                                                                   |
-| `overrides`                  | No          | Array of per-type and/or per-component overrides. See [CONFIGURATION.md](docs/CONFIGURATION.md).                                                                                                                            |
+| Option                       | Required    | Description                                                                                                                                                                                                                                                                                                                                     |
+| ---------------------------- | ----------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `metadataSuffixes`           | Conditional | Comma-separated metadata suffixes to decompose/recompose. Required unless `manifest` is set; when both are set, run is scoped to the intersection.                                                                                                                                                                                              |
+| `manifest`                   | Conditional | Path (relative to project root) to a `package.xml` manifest. When set, only listed components are decomposed/recomposed. The post-retrieve hook decomposes only what the retrieve wrote instead, and the prerun hook uses the deploy command's own `-x`/`--manifest` when it has one.                                                           |
+| `ignorePackageDirectories`   | No          | Comma-separated package directories to skip.                                                                                                                                                                                                                                                                                                    |
+| `prePurge`                   | No          | Remove existing decomposed files before decomposing (default: false).                                                                                                                                                                                                                                                                           |
+| `postPurge`                  | No          | After decompose: remove originals; after recompose: remove decomposed files (default: false).                                                                                                                                                                                                                                                   |
+| `decomposedFormat`           | No          | `xml`, `json`, `json5`, or `yaml` (default: xml).                                                                                                                                                                                                                                                                                               |
+| `strategy`                   | No          | `unique-id` \| `grouped-by-tag` (default: unique-id).                                                                                                                                                                                                                                                                                           |
+| `decomposeNestedPermissions` | No          | With `grouped-by-tag`, set `true` to further decompose permission set and muting permission set object/field permissions.                                                                                                                                                                                                                       |
+| `updateForceignore`          | No          | Set `true` to automatically add decomposed file paths to `.forceignore` after each hook-triggered decomposition (default: false).                                                                                                                                                                                                               |
+| `updateGitattributes`        | No          | Set `true` to automatically add root metadata file patterns to `.gitattributes` after each hook-triggered decomposition (default: false).                                                                                                                                                                                                       |
+| `skipPrerunHook`             | No          | Set `true` to skip the automatic recompose that fires before `sf project deploy start/validate` (default: false). Useful when you recompose manually in a pre-commit hook and don't want a second recompose at deploy time.                                                                                                                     |
+| `skipPostRetrieveHook`       | No          | Set `true` to skip the automatic decompose that fires after `sf project retrieve start` (default: false).                                                                                                                                                                                                                                       |
+| `sfdxHardis`                 | No          | Set `true` to recompose when an [sfdx-hardis](https://sfdx-hardis.cloudity.com/) validation or deployment starts, before sfdx-hardis reads the sources (only the final package.xml for `hardis:project:deploy:smart`), and to decompose after `hardis:source:retrieve` (default: false). See [Using with sfdx-hardis](#using-with-sfdx-hardis). |
+| `overrides`                  | No          | Array of per-type and/or per-component overrides. See [CONFIGURATION.md](docs/CONFIGURATION.md).                                                                                                                                                                                                                                                |
 
 ---
 
@@ -226,7 +232,7 @@ EXAMPLES
   `sf decomposer decompose -x "manifest/package.xml" -m "flow"`
 ```
 
-_See code: [src/commands/decomposer/decompose.ts](https://github.com/mcarvin8/sf-decomposer/blob/v7.16.1/src/commands/decomposer/decompose.ts)_
+_See code: [src/commands/decomposer/decompose.ts](https://github.com/mcarvin8/sf-decomposer/blob/main/src/commands/decomposer/decompose.ts)_
 
 ## `sf decomposer recompose`
 
@@ -273,7 +279,7 @@ EXAMPLES
   `sf decomposer recompose -x "manifest/package.xml" -m "flow"`
 ```
 
-_See code: [src/commands/decomposer/recompose.ts](https://github.com/mcarvin8/sf-decomposer/blob/v7.16.1/src/commands/decomposer/recompose.ts)_
+_See code: [src/commands/decomposer/recompose.ts](https://github.com/mcarvin8/sf-decomposer/blob/main/src/commands/decomposer/recompose.ts)_
 
 ## `sf decomposer verify`
 
@@ -343,7 +349,7 @@ EXAMPLES
   `sf decomposer verify -x "manifest/package.xml" --config`
 ```
 
-_See code: [src/commands/decomposer/verify.ts](https://github.com/mcarvin8/sf-decomposer/blob/v7.16.1/src/commands/decomposer/verify.ts)_
+_See code: [src/commands/decomposer/verify.ts](https://github.com/mcarvin8/sf-decomposer/blob/main/src/commands/decomposer/verify.ts)_
 <!-- commandsstop -->
 
 ---
@@ -356,7 +362,7 @@ _See code: [src/commands/decomposer/verify.ts](https://github.com/mcarvin8/sf-de
 - uses: actions/checkout@v7
 
 - name: Decompose retrieved metadata
-  uses: mcarvin8/sf-decomposer@v7
+  uses: mcarvin8/sf-decomposer@v8
   with:
     mode: decompose
     metadata-type: |
@@ -365,7 +371,7 @@ _See code: [src/commands/decomposer/verify.ts](https://github.com/mcarvin8/sf-de
     postpurge: "true"
 
 - name: Verify the round trip before merging
-  uses: mcarvin8/sf-decomposer@v7
+  uses: mcarvin8/sf-decomposer@v8
   with:
     mode: verify
     config: "true"
@@ -412,7 +418,7 @@ The retrieve/deploy [hooks](#4-configure-hooks-recommended) need the Salesforce 
 
 ## AI Coding Agent Skills
 
-Two [Agent Skills](https://agentskills.io) let Claude Code, GitHub Copilot, and other coding agents work with large metadata files through sf-decomposer. Both run [`sf-decomposer-core`](#standalone-command-without-the-salesforce-cli) with `npx`, so they need Node.js 22.19+ and no Salesforce CLI.
+Two [Agent Skills](https://agentskills.io) let Claude Code, GitHub Copilot, and other coding agents work with large metadata files through sf-decomposer. Both run [`sf-decomposer-core`](#standalone-command-without-the-salesforce-cli) with `npx`, so they need Node.js 22.22+ and no Salesforce CLI.
 
 | Skill                         | What it does                                                                                                                                                                                                                                                                                    |
 | ----------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -452,6 +458,16 @@ The decomposition strategies operate on nested XML elements. A nested element is
 A leaf element is a property or scalar value that contains only text, with no child elements. Leaf content stays in the original XML file unless the type's decomposition rules explicitly extract it to a sidecar file (see `externalServiceRegistration`). This holds even when a leaf element repeats: a list like `<narrowComponents>` on a home page layout is still leaf content.
 
 A file with no nested elements at all is **leaf-only**: there is nothing to split, so decompose skips it and leaves it untouched (logged at `RUST_LOG=error`, not a failure). [METADATA_SUPPORT.md](./docs/METADATA_SUPPORT.md) lists which types are leaf-only.
+
+**XML comments**
+
+Comments stay where they were through decompose and recompose:
+
+- A comment above an element, such as a note or commented-out XML, travels with that element. It goes into the element's decomposed file and is written back on its own line just above it, even if elements are reordered.
+- A comment after an element's last child stays just before its closing tag.
+- A comment in an element's text stays part of that text. That includes the placeholders Salesforce retrieves for untranslated values, such as `<translation><!-- Planned --></translation>` in a global value set translation or `<label><!-- Status --></label>` in an object translation.
+
+A comment written on the same line as the next element (`--><value>`) comes back on its own line. A file with a comment _outside_ its root element (before or after it) is left untouched, the same way as a leaf-only file (logged at `RUST_LOG=error`, not a failure), because there is no element to carry that comment.
 
 Example:
 
@@ -626,6 +642,8 @@ permissionsets/
 
 **Extending with decomposeNestedPermissions.** For `permissionset` and `mutingpermissionset`, add `--decompose-nested-permissions` (`-p`) to further decompose `<objectPermissions>` into per-object files and group `<fieldPermissions>` by object — similar to Salesforce's `decomposePermissionSetBeta2` but with more format and strategy options.
 
+Recompose writes `<objectPermissions>` and `<fieldPermissions>` back in their original order, even when field permissions for different objects were interleaved. The order is recorded in `.element_order.json` and `.group_order.json` beside the decomposed files. Entries added after decomposing follow the recorded ones.
+
 ```bash
 sf decomposer decompose -m "permissionset" -s "grouped-by-tag" -p
 sf decomposer decompose -m "mutingpermissionset" -s "grouped-by-tag" -p
@@ -653,6 +671,8 @@ permissionsets/
 ### Supported Metadata
 
 All parent and child metadata types from this plugin's vendored copy of the [@salesforce/source-deploy-retrieve](https://github.com/forcedotcom/source-deploy-retrieve) (SDR) metadata registry are supported, except where noted below. Child types (e.g. `field`, `listView`, `validationRule`) resolve via their parent in the registry and behave like any other type — most are leaf-only and will be skipped non-fatally if their files contain no nested repeatable elements (the Rust disassembler logs a skip at `RUST_LOG=error`, but the CLI does not fail).
+
+**Where files are found.** Like the Salesforce CLI (SDR), sf-decomposer finds a type's files by their `*.{suffix}-meta.xml` suffix anywhere in a package directory. That includes custom-named folders (`unpackaged/pre/1_settings/`), differently cased folders (`permissionSets/`), nested subfolders (`flexipages/record-pages/`), and other types' folders. The exceptions are the types SDR resolves by folder: bundles (`aura`, `lwc`, ...), bots, object translations, and the other strict-folder types. Folder-organized types (reports, dashboards, documents, email templates) and labels keep their own folder layout. Manifest-scoped runs (`--manifest`) still look in folders named after each type.
 
 Use the metadata **suffix** for `-m` / `--metadata-type`, as in the vendored [`metadataRegistry.json`](src/metadata/registry/metadataRegistry.json) (synced weekly from upstream SDR — see [`sync-metadata-registry.yml`](.github/workflows/sync-metadata-registry.yml)), or infer from the file name: `*.{suffix}-meta.xml`. A few suffixes are shared by more than one type (e.g. `site` is both SiteDotCom and CustomSite) and only select one of them; pass the exact type name instead (`-m CustomSite`) to select another. Config `overrides` use the same value you pass to `-m`.
 
@@ -694,6 +714,9 @@ For a comprehensive breakdown of supported, leaf-only, and unsupported metadata 
 - Folder members (e.g. `MyFolder/MyReport`) resolve by walking the folder.
 - Types the plugin does not support (e.g. `CustomObject`, `ApexClass`) are skipped with a warning, so the same manifest can drive both deploys and decomposer runs.
 - If both `--metadata-type` and `--manifest` are supplied, the run is scoped to their intersection.
+- Recompose finds a component by its decomposed files alone, so a manifest works in projects that commit only the decomposed files (decompose `--postpurge`). A wildcard recomposes every decomposed component of the type. Decompose still needs the component's XML file.
+- The post-retrieve hook follows the retrieve: it decomposes only the components the retrieve wrote, whatever selected them (`-x`, `-m`, `--source-dir`, or source tracking), still narrowed by `metadataSuffixes`, in place of the config's `manifest`. If the retrieve result doesn't list them, it falls back to the retrieve's `-x` manifest, then the config's scope. A config that sets neither `metadataSuffixes` nor `manifest` still turns the hook off. Tools that retrieve for you, such as several sfdx-hardis commands, get scoped decomposes this way.
+- The prerun hook follows the deploy: before `sf project deploy start -x <manifest>` (or `validate`), it recomposes only the components in that manifest, still narrowed by `metadataSuffixes`, in place of the config's `manifest`. A deploy with `--source-dir` or `--metadata` still recomposes the config's scope.
 
 Example manifest:
 
@@ -733,7 +756,7 @@ See [CONFIGURATION.md](docs/CONFIGURATION.md) for the full reference: override f
 
 The Salesforce CLI must **ignore** decomposed files and **allow** recomposed files. Use `--update-forceignore` on your first `sf decomposer decompose` run to populate this file automatically, or copy the [sample .forceignore](https://raw.githubusercontent.com/mcarvin8/sf-decomposer/main/examples/.forceignore) and set patterns for the extensions you use (`.xml`, `.json`, `.yaml`, etc.).
 
-> **Note:** For each processed type, `--update-forceignore` adds a pattern like `**/flows/**/*.xml` (ignore all decomposed pieces) plus `!**/flows/*.flow-meta.xml` (re-allow the original file). Labels use a flat pattern (`**/labels/*.xml` + `!**/labels/CustomLabels.labels-meta.xml`) since they decompose directly into the type directory. Bots use a component-dir pattern (`**/bots/**/*.xml` + `!**/bots/*/*.bot-meta.xml` + `!**/bots/*/*.botVersion-meta.xml`) to handle nested decomposed files and both original suffixes. Directories shared by several metadata types (e.g. `moderation`, which holds both `keywords` and `rule` files) use a nested-only pattern (`**/moderation/*/**/*.xml`) so the other types' original files stay deployable; decompose and recompose likewise only touch the requested type's files there.
+> **Note:** For each processed type, `--update-forceignore` adds a pattern like `**/flows/**/*.xml` (ignore all decomposed pieces) plus `!**/flows/*.flow-meta.xml` (re-allow the original file). Labels use a flat pattern (`**/labels/*.xml` + `!**/labels/*.labels-meta.xml`, re-allowing the labels file under any name) since they decompose directly into the type directory. Bots use a component-dir pattern (`**/bots/**/*.xml` + `!**/bots/*/*.bot-meta.xml` + `!**/bots/*/*.botVersion-meta.xml`) to handle nested decomposed files and both original suffixes. Directories shared by several metadata types (e.g. `moderation`, which holds both `keywords` and `rule` files) use a nested-only pattern (`**/moderation/*/**/*.xml`) so the other types' original files stay deployable; decompose and recompose likewise only touch the requested type's files there. Folders a type's files are found in by suffix (see [Supported Metadata](#supported-metadata)) get a path-specific pair, such as `unpackaged/pre/1_settings/*/**/*.xml` + `!unpackaged/pre/1_settings/*.settings-meta.xml`. If you used `--update-forceignore` (or `--update-gitattributes`) before sf-decomposer found files outside the type's folders, run it again so those folders' decomposed files are ignored.
 
 #### .sfdecomposerignore
 
@@ -838,6 +861,30 @@ If you use the prerun hook, do not combine it with `--postpurge` and sgd. The co
 | `--postpurge` + sgd + CI recompose commit, no hook                | ✅ Explicit recompose step before sgd                                           |
 | `--postpurge` + sgd + hook                                        | ❌ sgd runs before hook; delta is wrong                                         |
 
+### Using with sfdx-hardis
+
+[sfdx-hardis](https://sfdx-hardis.cloudity.com/) deploy commands (`hardis:project:deploy:smart`, `hardis:project:deploy:start`, `hardis:project:deploy:validate`) read the local sources to build their package.xml and deployment plan, then run `sf project deploy start` as a child process. The prerun hook only fires in that child process, after sfdx-hardis has already read the sources.
+
+Set `sfdxHardis: true` in `.sfdecomposer.config.json` to recompose earlier, on sfdx-hardis [plugin events](https://sfdx-hardis.cloudity.com/sfdx-hardis-plugins/#react-to-sfdx-hardis-events):
+
+- `hardis:project:deploy:smart`: on `sfdx-hardis:test-selection`, once its package.xml is final (delta, dependencies and Flow deletions applied) and before the replacement rules and the deployments read the sources. Only the components in that package.xml are recomposed, in place of the config's `manifest`, still narrowed by `metadataSuffixes`. A delta deployment recomposes only the delta.
+- `hardis:project:deploy:start` and `hardis:project:deploy:validate`: on `sfdx-hardis:deployment-start` or `sfdx-hardis:validation-start`, before they read the sources, with the config's scope. These commands send no test-selection event.
+
+```json
+{
+  "metadataSuffixes": "labels,workflow,profile,permissionset",
+  "sfdxHardis": true
+}
+```
+
+- The recompose runs once per sfdx-hardis command. The prerun hook in the `sf project deploy` child process sees it already ran and skips, so nothing recomposes twice.
+- A plain `sf project deploy start` outside sfdx-hardis still recomposes through the prerun hook.
+- `skipPrerunHook` and `skipPostRetrieveHook` don't affect the sfdx-hardis events: only `sfdxHardis` turns them on or off.
+- It also decomposes on `sfdx-hardis:retrieve-done`, sent by `hardis:source:retrieve`, scoped to that retrieve's `--manifest` when it has one. That command runs `sfdx force:source:retrieve` (from `@salesforce/plugin-source`), which fires no post-retrieve hook, so this is the only decompose it gets. If sfdx-hardis moves it to `sf project retrieve start`, the post-retrieve hook in that child process decomposes and this one skips, so nothing decomposes twice. It runs after failed retrieves too, since a partly failed retrieve still writes files.
+- sfdx-hardis reports a failing plugin hook as a warning and keeps going. If the recompose fails, the prerun hook in the deploy child process recomposes again, and that failure stops the deploy.
+- The test-selection hook writes no test selection, so sfdx-hardis keeps choosing the Apex tests.
+- sfdx-hardis delta deployments compare commits, so the [`--postpurge` + sgd](#incompatibility---postpurge--sgd--prerun-hook) limits above apply to them too.
+
 ---
 
 ### Troubleshooting
@@ -891,7 +938,7 @@ The underlying Rust crate logs through [env_logger](https://docs.rs/env_logger).
 
 | Level            | What it covers                                                                                                                                                                                |
 | ---------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `RUST_LOG=error` | Default. Parse errors and skipped files (leaf-only XML — primitives only, nothing to decompose).                                                                                              |
+| `RUST_LOG=error` | Default. Parse errors and skipped files: leaf-only XML (nothing to decompose), an empty root element, or [comments outside the root element](#decompose-strategies).                          |
 | `RUST_LOG=warn`  | Adds [sibling-collision fallback](#filename-safety-unique-id) signals — one line per colliding group (parent tag, collided id, sibling count). **Recommended in CI** when shipping overrides. |
 | `RUST_LOG=off`   | Disables rust crate logging. **Recommended** for the `sf decomposer verify` command.                                                                                                          |
 
@@ -906,9 +953,17 @@ Example `WARN` (CustomApplication where four `actionOverrides` siblings shared t
 
 ---
 
+## Tested Against Real Projects
+
+Every week, CI decomposes and recomposes the metadata in public Salesforce DX projects, each pinned to a fixed commit, on Linux and Windows. It checks that every file comes back byte-for-byte; the only accepted difference is whitespace in files formatted with tools like Prettier. The [corpus coverage page](https://github.com/mcarvin8/sf-decomposer/blob/main/scripts/corpus/COVERAGE.md) lists the projects and the metadata types verified in each.
+
+To check that your own project's metadata survives a round trip, without changing any files, run [`sf decomposer verify`](#sf-decomposer-verify).
+
+---
+
 ## Built With
 
-- [config-disassembler-node](https://github.com/mcarvin8/config-disassembler-node) – Disassemble XML (and other config formats) into smaller, manageable files and reassemble when needed. Node.js + Rust (NAPI-RS).
+- [config-disassembler-node](https://github.com/mcarvin8/config-disassembler-node) – Disassemble large XML files into smaller, manageable files and reassemble when needed. Node.js + Rust (NAPI-RS).
 - [@salesforce/source-deploy-retrieve](https://github.com/forcedotcom/source-deploy-retrieve) – Source of the vendored metadata registry (`src/metadata/registry/metadataRegistry.json`), synced weekly. Not a runtime dependency — this plugin ships its own minimal registry lookup and package.xml parser instead.
 
 ---

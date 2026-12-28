@@ -1,20 +1,26 @@
 'use strict';
 
-import { readFile } from 'node:fs/promises';
-import { resolve } from 'node:path';
 import { Command, Config, Hook } from '@oclif/core';
 
 import { decomposeMetadataTypes } from '../core/decomposeMetadataTypes.js';
-import { HOOK_CONFIG_JSON } from '../helpers/constants.js';
-import { ConfigFile, DecomposeOptions } from '../helpers/types.js';
-import { getRepoRoot } from '../service/core/getRepoRoot.js';
+import {
+  buildDecomposeOptions,
+  commandManifest,
+  hookLogger,
+  loadHookConfig,
+  markHardisRetrieveDecomposed,
+  type RetrievedFileResponse,
+  retrievedComponents,
+  writeTempManifest,
+} from './shared/hookConfig.js';
 
-// Local stand-in for SDR's ScopedPostRetrieve -- only the field the hook actually reads.
+// Local stand-in for SDR's ScopedPostRetrieve -- only the fields the hook actually reads.
 type RetrieveHookResult = {
   retrieveResult: {
     response: {
       status?: string;
     };
+    getFileResponses?: () => RetrievedFileResponse[];
   };
 };
 
@@ -29,73 +35,44 @@ type PostRetrieveHookOptions = {
 
 type HookFunction = (this: Hook.Context, options: PostRetrieveHookOptions) => Promise<void>;
 
-function buildDecomposeOptions(configFile: ConfigFile, log: (msg: string) => void): DecomposeOptions | undefined {
-  const metadataSuffixes: string = configFile.metadataSuffixes || '.';
-  const ignorePackageDirs: string = configFile.ignorePackageDirectories || '';
-  const manifest: string = configFile.manifest ?? '';
-
-  if (metadataSuffixes.trim() === '.' && manifest.trim() === '') {
-    return undefined;
-  }
-
-  const metadataTypes: string[] | undefined =
-    metadataSuffixes.trim() !== '.'
-      ? metadataSuffixes
-          .split(',')
-          .map((type) => type.replace(/,/g, '').trim())
-          .filter((type) => type.length > 0)
-      : undefined;
-
-  const ignoreDirs: string[] | undefined =
-    ignorePackageDirs.trim() !== ''
-      ? ignorePackageDirs
-          .split(',')
-          .map((dir) => dir.replace(/,/g, '').trim())
-          .filter((dir) => dir.length > 0)
-      : undefined;
-
-  return {
-    metadataTypes,
-    prepurge: configFile.prePurge || false,
-    postpurge: configFile.postPurge || false,
-    format: configFile.decomposedFormat || 'xml',
-    ignoreDirs,
-    strategy: configFile.strategy || 'unique-id',
-    decomposeNestedPerms: configFile.decomposeNestedPermissions || false,
-    updateForceignore: configFile.updateForceignore ?? false,
-    updateGitattributes: configFile.updateGitattributes ?? false,
-    manifest: manifest.trim() !== '' ? manifest.trim() : undefined,
-    overrides: configFile.overrides,
-    log,
-  };
-}
-
 export const scopedPostRetrieve: HookFunction = async function (options) {
   if (!options.result?.retrieveResult.response.status) {
     return;
   }
-  const { repoRoot } = await getRepoRoot();
-  if (!repoRoot) {
+  const loaded = await loadHookConfig();
+  if (!loaded) {
     return;
   }
-  const configPath = resolve(repoRoot, HOOK_CONFIG_JSON);
-
-  let configFile: ConfigFile;
-  try {
-    const jsonString: string = await readFile(configPath, 'utf-8');
-    configFile = JSON.parse(jsonString) as ConfigFile;
-  } catch (_error) {
-    return;
-  }
+  const { configFile } = loaded;
 
   if (configFile.skipPostRetrieveHook) {
     return;
   }
 
-  const decomposeOptions = buildDecomposeOptions(configFile, (msg: string) => {
-    this.log(msg);
-  });
+  const decomposeOptions = buildDecomposeOptions(configFile, hookLogger(this, options.argv));
   if (!decomposeOptions) return;
 
-  await decomposeMetadataTypes(decomposeOptions);
+  // Decompose only what the retrieve wrote, in place of the config's manifest, still narrowed by
+  // metadataSuffixes: SDR's file responses list it, whatever selected it (-x, -m, --source-dir, source
+  // tracking). Without them, fall back to the retrieve command's own manifest, then the config's scope.
+  // Checked after the config's own scope, so a config that names neither types nor a manifest stays a
+  // no-op.
+  const fileResponses = options.result.retrieveResult.getFileResponses?.();
+  if (!fileResponses) {
+    decomposeOptions.manifest = commandManifest(options.argv) ?? decomposeOptions.manifest;
+    await decomposeMetadataTypes(decomposeOptions);
+  } else {
+    const components = retrievedComponents(fileResponses);
+    if (components.size > 0) {
+      const manifest = await writeTempManifest(components);
+      try {
+        decomposeOptions.manifest = manifest.path;
+        await decomposeMetadataTypes(decomposeOptions);
+      } finally {
+        await manifest.remove();
+      }
+    }
+  }
+  // When hardis:source:retrieve started this command, tell its retrieve-done hook the retrieve is handled.
+  await markHardisRetrieveDecomposed();
 };

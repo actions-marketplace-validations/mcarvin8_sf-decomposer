@@ -1,39 +1,41 @@
 {
   "name": "sf-decomposer",
   "description": "Decompose Salesforce metadata into granular, VCS-friendly files; recompose for deployment.",
-  "version": "7.16.1",
+  "version": "8.4.0",
   "dependencies": {
-    "@oclif/core": "5.1.12",
-    "@salesforce/core": "9.4.5",
-    "@salesforce/sf-plugins-core": "13.0.9",
-    "config-disassembler": "4.0.0"
+    "@oclif/core": "5.1.17",
+    "@salesforce/core": "9.8.0",
+    "@salesforce/sf-plugins-core": "13.0.14",
+    "config-disassembler": "5.0.2",
+    "sfdx-hardis": "8.29.0"
   },
   "devDependencies": {
     "@actions/core": "3.0.1",
-    "@biomejs/biome": "2.6.6",
-    "@commitlint/cli": "21.2.4",
-    "@commitlint/config-conventional": "21.2.4",
-    "@salesforce/cli-plugins-testkit": "5.3.93",
+    "@biomejs/biome": "2.6.11",
+    "@commitlint/cli": "21.3.0",
+    "@commitlint/config-conventional": "21.3.0",
+    "@salesforce/cli-plugins-testkit": "5.3.100",
     "@salesforce/dev-config": "4.3.3",
     "@stryker-mutator/core": "10.1.1",
     "@stryker-mutator/vitest-runner": "10.1.1",
-    "@types/node": "26.6.6",
-    "@vitest/coverage-v8": "5.1.0",
-    "fast-check": "4.10.2",
+    "@types/node": "26.6.12",
+    "@vitest/coverage-v8": "5.1.2",
+    "fast-check": "4.11.0",
     "husky": "9.1.7",
-    "knip": "6.44.2",
-    "lint-staged": "17.6.0",
+    "knip": "6.56.0",
+    "lint-staged": "17.7.0",
     "ls-engines": "0.10.1",
-    "oclif": "6.0.15",
+    "oclif": "6.0.20",
     "shx": "0.4.0",
-    "tsx": "4.23.15",
+    "tsx": "4.23.16",
     "typescript": "7.0.2",
-    "vitest": "5.1.0",
+    "vitest": "5.1.2",
     "wireit": "0.15.0"
   },
   "engines": {
-    "node": ">=22.19.0"
+    "node": ">=22.22"
   },
+  "packageManager": "pnpm@12.21.0",
   "files": [
     "/lib",
     "!/lib/action/**",
@@ -69,6 +71,7 @@
   "oclif": {
     "commands": "./lib/commands",
     "bin": "sf",
+    "repositoryPrefix": "<%- repo %>/blob/main/<%- commandPath %>",
     "topicSeparator": " ",
     "topics": {
       "decomposer": {
@@ -80,7 +83,11 @@
     ],
     "hooks": {
       "scopedPostRetrieve": "./lib/hooks/scopedPostRetrieve",
-      "prerun": "./lib/hooks/prerun"
+      "prerun": "./lib/hooks/prerun",
+      "sfdx-hardis:validation-start": "./lib/hooks/sfdxHardisStart",
+      "sfdx-hardis:deployment-start": "./lib/hooks/sfdxHardisStart",
+      "sfdx-hardis:retrieve-done": "./lib/hooks/sfdxHardisRetrieveDone",
+      "sfdx-hardis:test-selection": "./lib/hooks/sfdxHardisTestSelection"
     },
     "flexibleTaxonomy": true
   },
@@ -90,13 +97,15 @@
     "audit:sweep": "tsx scripts/audit/sweep.ts",
     "audit:classify": "tsx scripts/audit/classify-from-wsdl.ts",
     "audit:xsd": "tsx scripts/audit/xsd-unique-id-candidates.ts",
+    "corpus": "tsx scripts/corpus/run.ts",
+    "corpus:coverage": "tsx scripts/corpus/coverage.ts",
     "build": "wireit",
     "build:core": "wireit",
     "clean": "wireit",
     "clean:build": "wireit",
     "clean:package-manager": "wireit",
     "compile": "wireit",
-    "dependencies:upgrade": "npx npm-check-updates -u && npm install && npm audit fix && cd docker && npx npm-check-updates -u",
+    "dependencies:upgrade": "pnpm dlx npm-check-updates -u && pnpm install && cd docker && pnpm dlx npm-check-updates -u",
     "docs:metadata-support": "tsx scripts/update-metadata-support.ts",
     "format": "wireit",
     "lint": "wireit",
@@ -110,6 +119,7 @@
     "test:mutation": "wireit",
     "test:mutation:incremental": "wireit",
     "test:nuts": "wireit",
+    "test:nuts:org": "wireit",
     "test:only": "wireit",
     "test:perf": "wireit",
     "test:perf:gen": "tsx scripts/gen-perf-fixtures.ts"
@@ -210,10 +220,10 @@
       ]
     },
     "lint:engine": {
-      "command": "ls-engines --no-current --no-dev --mode=virtual",
+      "command": "ls-engines --no-current --no-dev --mode=actual",
       "files": [
         "package.json",
-        "package-lock.json"
+        "pnpm-lock.yaml"
       ],
       "output": []
     },
@@ -316,6 +326,20 @@
         "prepack"
       ]
     },
+    "test:nuts:org": {
+      "command": "vitest run --config ./vitest.org-nut.config.ts && shx rm -f oclif.manifest.json oclif.lock *.tsbuildinfo",
+      "files": [
+        "test/org-nuts/**/*.ts",
+        "fixtures/org-project/**",
+        "**/tsconfig.json",
+        "vitest.org-nut.config.ts"
+      ],
+      "output": [],
+      "dependencies": [
+        "build",
+        "prepack"
+      ]
+    },
     "test:perf": {
       "command": "vitest run --config ./vitest.perf.config.ts",
       "files": [
@@ -370,6 +394,7 @@
   "exports": "./lib/index.js",
   "type": "module",
   "author": "Matt Carvin",
+  "homepage": "https://mcarvin8.github.io/sf-decomposer/",
   "repository": {
     "type": "git",
     "url": "git+https://github.com/mcarvin8/sf-decomposer.git"

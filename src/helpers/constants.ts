@@ -1,11 +1,26 @@
 'use strict';
 export const SFDX_PROJECT_FILE_NAME = 'sfdx-project.json';
 export const CUSTOM_LABELS_FILE = 'CustomLabels.labels-meta.xml';
+/** Any `<name>.labels-meta.xml` is a CustomLabels file: the registry ignores its parsed fullName. */
+export const LABELS_META_ENDING = '.labels-meta.xml';
+/**
+ * Written beside decomposed labels whose source file wasn't named `CustomLabels.labels-meta.xml`
+ * (e.g. a library's `fflib-Apex-Common-CustomLabels.labels-meta.xml`), holding that file name as a
+ * JSON string so recompose rebuilds the same file.
+ */
+export const LABELS_FILE_SIDECAR = '.labels_file.json';
 // config-disassembler writes this alongside the shard directory it disassembles a parent XML
 // into, recording whether the source file ended in a newline, and reads it back on reassemble.
 // CustomLabels' decompose/recompose shuffle (customLabels.ts / reassembleLabels.ts) must
 // carry it across manually since it lives one level up from the actual label shard files.
 export const TRAILING_NEWLINE_SIDECAR = '.trailing_newline.json';
+/** config-disassembler's record of repeated siblings' original order (`{ tag: [shard paths] }`). */
+export const ELEMENT_ORDER_SIDECAR = '.element_order.json';
+/**
+ * Sidecars config-disassembler writes in a decomposed file's stem directory that custom labels keep
+ * beside their flat `.label-meta.xml` files (labels have no stem directory once decomposed).
+ */
+export const LABEL_SIDECARS: readonly string[] = [TRAILING_NEWLINE_SIDECAR, ELEMENT_ORDER_SIDECAR];
 export const DEFAULT_UNIQUE_ID_ELEMENTS: string = 'fullName,name';
 export const DECOMPOSED_FILE_TYPES: string[] = ['xml', 'json', 'yaml', 'json5'];
 export const DECOMPOSED_STRATEGIES: string[] = ['unique-id', 'grouped-by-tag'];
@@ -24,7 +39,13 @@ export const HOOK_CONFIG_JSON = '.sfdecomposer.config.json';
 
 // SDR adapter strategies this plugin cannot decompose (see getRegistryValuesBySuffix.ts).
 // Also referenced by scripts/update-metadata-support.ts to classify new registry types.
-export const UNSUPPORTED_ADAPTERS: string[] = ['matchingContentFile', 'digitalExperience', 'mixedContent', 'bundle'];
+export const UNSUPPORTED_ADAPTERS: string[] = [
+  'matchingContentFile',
+  'digitalExperience',
+  'mixedContent',
+  'bundle',
+  'enrichment',
+];
 
 // Concurrency limits to prevent file system overload
 // These conservative limits prevent EMFILE and EBUSY errors
